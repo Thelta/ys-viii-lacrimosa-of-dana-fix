@@ -84,6 +84,8 @@ Choose one zip from [Releases](https://github.com/PolarWizard/ys-viii-lacrimosa-
 
 If ray tracing is unavailable, check the log’s `rt:` lines. Without compatible DXVK support and Vulkan ray queries, the game uses its own shadows and reflections. Other fixes can still work. To troubleshoot graphics problems, set `sun_shadows`, `water_reflections` and `point_light_shadows` under `[ray_tracing]` to `false` in the config and restart.
 
+If the log says `IDXGIVkInteropBuffer unavailable or GetVulkanBufferInfo failed`, try **Proton Experimental** in the game’s Steam compatibility settings and restart. In a standalone D3D11 test, Proton 11.0-3 (DXVK 2.7.1-504) passed texture readback but failed buffer sharing, so ray tracing stays off. Proton Experimental (DXVK 3.2.1-11) passed both checks and the ray query test.
+
 ## Build and Install on Windows
 Requires:
 - [Git](https://git-scm.com/downloads/win)

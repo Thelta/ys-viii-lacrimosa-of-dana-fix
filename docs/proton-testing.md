@@ -1,6 +1,6 @@
 # Proton release checklist
 
-Source review only. All runtime cases are **untested**. Use a release build without `autotest`, which forces foreground behavior. Record pass, fail or blocked per run with the build hash, game version, OS, Proton build, GPU/driver, resolution, refresh rate and active frame limiters.
+The standalone D3D11 probe results below cover startup interop only. The full gameplay matrix remains **untested**. Use a release build without `autotest`, which forces foreground behavior. Record pass, fail or blocked per run with the build hash, game version, OS, Proton build, GPU/driver, resolution, refresh rate and active frame limiters.
 
 ## Runtime matrix
 
@@ -35,7 +35,9 @@ The release pins DXVK 3.2.1 in `scripts/dxvk.py`. The renderer uses the device i
 | Proton 11 v2.7.1-504-g4ea31ab2500c3f4 | present | absent | present |
 | Experimental v3.2.1-11-g104cf5c72298db7 | present | present | present |
 
-Experimental had already replaced v3.1.1-240-g9e57fa0b2c5b495 when inspected. Its earlier build remains unverified. The installed Proton 11 DLL also lacks the buffer interface type name. Expect RT fallback there because mesh staging skips draws when it cannot get the Vulkan buffer and byte offset. IID presence alone cannot establish vtable compatibility, successful queries or correct synchronization.
+Experimental had already replaced v3.1.1-240-g9e57fa0b2c5b495 when inspected. Its earlier build remains unverified. The installed Proton 11 DLL also lacks the buffer interface type name. Mesh staging needs the Vulkan buffer and byte offset. IID presence alone cannot establish vtable compatibility, successful queries or correct synchronization.
+
+The standalone D3D11 probe passed texture readback on both installed builds. On Proton 11.0-3, buffer interop failed and RT stayed off. On Experimental 3.2.1-11, buffer interop and the ray-query self-test also passed.
 
 - Match the DXVK device to the intercepted Vulkan device. Use its submission queue and family throughout. Flush D3D work before taking DXVK's queue lock, hold it only for submission and wait for completion outside the lock.
 - The 3.2.1 layout assumption in `Interop::submit_after_dxvk` is that a same-layout request ends the pass and restores tracked images to their reported layouts. Move borrowed subresources to GENERAL and back on the same queue. Images already in GENERAL still need memory dependencies. A single texture round trip cannot establish that all bound color and depth targets settle together.

@@ -32,6 +32,13 @@ reflections. Other fixes can still work. To troubleshoot graphics problems,
 set sun_shadows, water_reflections and point_light_shadows to false under
 [ray_tracing].
 
+On Proton, if the log says
+"IDXGIVkInteropBuffer unavailable or GetVulkanBufferInfo failed", try
+Proton Experimental in the game's Steam compatibility settings and restart.
+In a standalone D3D11 test, Proton 11.0-3 (DXVK 2.7.1-504) passed texture
+readback but failed buffer sharing, so ray tracing stays off. Proton
+Experimental (DXVK 3.2.1-11) passed both checks and the ray query test.
+
 ## Uninstall
 - On Proton, remove the dinput8 override you added in Steam.
 - On Windows, remove d3d11.dll and dxgi.dll only if this fix supplied them.
