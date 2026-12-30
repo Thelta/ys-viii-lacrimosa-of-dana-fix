@@ -13,6 +13,7 @@
 //! does compare is the constants both sides hold, read from the sources.
 
 mod gpu;
+mod policy;
 mod selftest;
 pub mod timing;
 pub mod view;
@@ -224,20 +225,24 @@ pub fn enable(shadows: bool, reflections: bool, points: bool) {
     ));
 }
 
-/// Called by the device-creation hook before the game's D3D11 device is
-/// created: with ray tracing enabled and a d3d11.dll other than the system's,
-/// installs the Vulkan hooks that add ray tracing to the device DXVK is about
-/// to create.
+/// Install Vulkan hooks before DXVK can create the game's device.
 pub fn before_device_creation() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        if !ENABLED.load(Relaxed) {
-            log("rt: skipping Vulkan hooks, all ray tracing effects are off");
-        } else if !d3d11_is_wrapped() {
-            log("rt: skipping Vulkan hooks, no d3d11.dll wrapper detected");
-        } else {
-            log("rt: detected a d3d11.dll wrapper, installing Vulkan hooks");
+        let enabled = ENABLED.load(Relaxed);
+        let wine = enabled && super::diagnostics::wine_version().is_some();
+        let wrapped = enabled && !wine && d3d11_is_wrapped();
+        if policy::should_install_vulkan_hooks(enabled, wine, wrapped) {
+            if wine {
+                log("rt: detected Wine, installing Vulkan hooks");
+            } else {
+                log("rt: detected a d3d11.dll wrapper, installing Vulkan hooks");
+            }
             vulkan::install();
+        } else if !enabled {
+            log("rt: skipping Vulkan hooks, all ray tracing effects are off");
+        } else {
+            log("rt: skipping Vulkan hooks, no d3d11.dll wrapper detected");
         }
     });
 }

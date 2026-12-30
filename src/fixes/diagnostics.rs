@@ -19,9 +19,9 @@ use crate::utils::{ModuleInfo, SUMMARY_PERIOD, SignatureHook, find, hook_at, loc
 
 /// Wine exports a C function returning a static version string from ntdll.
 /// Only inspect modules already mapped in the process, including in DllMain.
-pub fn log_runtime() {
+pub(super) fn wine_version() -> Option<&'static str> {
     static WINE_VERSION: OnceLock<Option<String>> = OnceLock::new();
-    let version = WINE_VERSION.get_or_init(|| {
+    WINE_VERSION.get_or_init(|| {
         let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
         let export = unsafe { GetProcAddress(ntdll, s!("wine_get_version")) }?;
         let get_version: unsafe extern "C" fn() -> *const c_char = unsafe { std::mem::transmute(export) };
@@ -31,8 +31,11 @@ pub fn log_runtime() {
         } else {
             unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
         })
-    });
-    match version {
+    }).as_deref()
+}
+
+pub fn log_runtime() {
+    match wine_version() {
         Some(version) => log(&format!("Runtime: Wine {version}")),
         None => log("Runtime: Windows (wine_get_version unavailable)"),
     }
