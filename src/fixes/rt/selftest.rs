@@ -3,7 +3,7 @@
 use ash::vk;
 
 use super::Interop;
-use super::gpu::{Buffer, Res, bytes, check_scratch_alignment, compute_pipeline, err, wait};
+use super::gpu::{Buffer, Res, bytes, check_scratch_alignment, compute_pipeline, err};
 
 const SHADER: &[u8] = include_bytes!("shaders/selftest.spv");
 
@@ -205,7 +205,7 @@ pub fn run(vk_: &Interop) -> Res<[f32; 4]> {
     let cmds = [cmd];
     let submitted = vk_.with_queue(|| unsafe { d.queue_submit(vk_.queue, &[vk::SubmitInfo::default().command_buffers(&cmds)], fence) });
     if submitted.is_ok()
-        && let Err(e) = wait(d, fence, "self-test wait")
+        && let Err(e) = super::startup_wait(d, fence, "self-test wait")
     {
         // shortcut: leaks everything the batch uses, which may still be running; a one-off leak when the wait fails.
         std::mem::forget(gpu);

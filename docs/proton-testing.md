@@ -24,3 +24,21 @@ Confirm the loaded D3D11/DXGI pair and adapter from module traces or renderer lo
 - [ ] With decoupled rendering enabled, compare frame times and game speed uncapped and at 30/40/60/90 FPS where supported. Test the fix alone, then Gamescope alone where available. Check menus, hitches and resume. In `fixed_step.rs` expect 60 Hz logic, at most four catch-up steps and no accumulated steps after a map change. Loading raises the internal cap to at least 60 FPS. Movies have a separate target.
 - [ ] On RT-capable DXVK, `rt: self-test passed` alone cannot confirm visual effects. Toggle `sun_shadows` (shadow casters enabled), `water_reflections` and `point_light_shadows` (near a torch) individually. Compare the same scenes with RT off and on fallback paths. Check vegetation response and minimap rendering.
 - [ ] Quit to desktop and confirm the process exits. Relaunch and check settings persistence. For failures retain the mod and runtime logs plus any dump. Hook panic dumps depend on an already loaded `dbghelp.dll` exporting `MiniDumpWriteDump` in `src/fixes/diagnostics.rs`. Check for `panic: no dump written`.
+
+## DXVK interop audit
+
+The release pins DXVK 3.2.1 in `scripts/dxvk.py`. The renderer uses the device interface in `rt/mod.rs` and the buffer and surface interfaces in `rt/view/tracer.rs`. For each installed Proton build, inspect the embedded version string in `files/lib/wine/dxvk/x86_64-windows/d3d11.dll` and search its bytes for each Rust interface IID in COM byte order (Python `uuid.UUID(iid).bytes_le`).
+
+| DXVK build | Device | Buffer | Surface |
+| --- | --- | --- | --- |
+| Bundled 3.2.1 (renderer requirements) | required | required | required |
+| Proton 11 v2.7.1-504-g4ea31ab2500c3f4 | present | absent | present |
+| Experimental v3.2.1-11-g104cf5c72298db7 | present | present | present |
+
+Experimental had already replaced v3.1.1-240-g9e57fa0b2c5b495 when inspected. Its earlier build remains unverified. The installed Proton 11 DLL also lacks the buffer interface type name. Expect RT fallback there because mesh staging skips draws when it cannot get the Vulkan buffer and byte offset. IID presence alone cannot establish vtable compatibility, successful queries or correct synchronization.
+
+- Match the DXVK device to the intercepted Vulkan device. Use its submission queue and family throughout. Flush D3D work before taking DXVK's queue lock, hold it only for submission and wait for completion outside the lock.
+- The 3.2.1 layout assumption in `Interop::submit_after_dxvk` is that a same-layout request ends the pass and restores tracked images to their reported layouts. Move borrowed subresources to GENERAL and back on the same queue. Images already in GENERAL still need memory dependencies. A single texture round trip cannot establish that all bound color and depth targets settle together.
+- Vulkan handles and `Lent` are borrowed. Keep the D3D owners and Vulkan submission resources alive through fence completion. The tracer retains mesh buffers and textures across submissions. A COM reference alone cannot guarantee an unchanged allocation after a discard map. Exercise resource replacement and repeated map loads separately.
+
+Check for `rt: DXVK interop smoke test passed` before the ray-query self-test. On `rt: DXVK interop smoke test failed, ray tracing off`, record the failure stage and confirm the game continues with ordinary D3D11 rendering.

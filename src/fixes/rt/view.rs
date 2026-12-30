@@ -37,6 +37,7 @@ mod math;
 pub mod point;
 pub mod shadow;
 pub mod skin;
+pub(super) mod smoke;
 mod tracer;
 pub mod water;
 

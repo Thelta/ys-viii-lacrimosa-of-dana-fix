@@ -178,6 +178,12 @@ impl Lent {
 
 static INTEROP: OnceLock<Interop> = OnceLock::new();
 
+/// Bound startup tests even on a stalled queue. On error the caller must
+/// retain everything the submission can still access.
+fn startup_wait(d: &ash::Device, fence: vk::Fence, what: &'static str) -> Result<(), String> {
+    unsafe { d.wait_for_fences(&[fence], true, 5_000_000_000) }.map_err(|e| format!("{what} (5 s limit): {e:?}"))
+}
+
 /// For the test harness: the process's use and budget of the GPU's
 /// device-local heaps in bytes, as VK_EXT_memory_budget reports them; none
 /// without the Vulkan device or when the budget reads 0.
@@ -249,7 +255,8 @@ pub fn before_device_creation() -> vulkan::DeviceCreation {
 }
 
 /// Called by the device-creation hook with the new D3D11 device: when DXVK's
-/// device has ray tracing, takes its Vulkan handles and runs the self-test.
+/// device has ray tracing, takes its Vulkan handles and tests resource
+/// interop and ray queries before installing scene capture.
 /// With ray tracing enabled and no such device (the system's d3d11.dll,
 /// another wrapper, or a GPU without the extensions), logs once that the
 /// game's own effects stay.
@@ -275,7 +282,7 @@ pub fn after_device_creation(attempt: vulkan::DeviceCreation, device: *mut c_voi
         physical_device: vk::PhysicalDevice::null(),
         device: vk::Device::null(),
         queue: vk::Queue::null(),
-        queue_family: 0,
+        queue_family: vk::QUEUE_FAMILY_IGNORED,
     };
     unsafe {
         interop.this.get_vulkan_handles(&mut interop.instance, &mut interop.physical_device, &mut interop.device);
@@ -285,13 +292,28 @@ pub fn after_device_creation(attempt: vulkan::DeviceCreation, device: *mut c_voi
         log_error(&format!("rt: DXVK device {:#x} differs from RT device {candidate:#x}, ray tracing off", interop.device.as_raw()));
         return;
     }
+    if interop.instance.is_null() || interop.physical_device.is_null() || interop.device.is_null() || interop.queue.is_null() {
+        return log_error("rt: DXVK returned a null Vulkan handle, ray tracing off");
+    }
+    let instance = interop.load_instance();
+    let families = unsafe { instance.get_physical_device_queue_family_properties(interop.physical_device) };
+    let required = vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE;
+    if !families.get(interop.queue_family as usize).is_some_and(|family| family.queue_flags.contains(required)) {
+        return log_error(&format!("rt: DXVK queue family {} unavailable or missing graphics/compute support, ray tracing off", interop.queue_family));
+    }
     log(&format!("rt: DXVK device {:#x}, queue family {}", interop.device.as_raw(), interop.queue_family));
+    // Claim the device before submitting either test. A timeout must keep
+    // the device alive and prevent another attempt, even if capture stays off.
     if INTEROP.set(interop).is_err() {
         return;
     }
     let interop = INTEROP.get().unwrap();
+    if let Err(e) = view::smoke::run(interop) {
+        return log_error(&format!("rt: DXVK interop smoke test failed, ray tracing off: {e}"));
+    }
+    log("rt: DXVK interop smoke test passed");
     const AMD: u32 = 0x1002;
-    let vendor = unsafe { interop.load_instance().get_physical_device_properties(interop.physical_device) }.vendor_id;
+    let vendor = unsafe { instance.get_physical_device_properties(interop.physical_device) }.vendor_id;
     gpu::CORNERS_AT_CANDIDATE.store(vendor == AMD, Relaxed);
     // Two hits at distance 1, to within a driver's rounding of the
     // intersection, and two misses, for which the shader writes -1 itself.
