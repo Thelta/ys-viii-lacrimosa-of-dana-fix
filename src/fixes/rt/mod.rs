@@ -225,8 +225,8 @@ pub fn enable(shadows: bool, reflections: bool, points: bool) {
     ));
 }
 
-/// Install Vulkan hooks before DXVK can create the game's device.
-pub fn before_device_creation() {
+/// Install once, then scope Vulkan capture to one D3D11 adapter attempt.
+pub fn before_device_creation() -> vulkan::DeviceCreation {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let enabled = ENABLED.load(Relaxed);
@@ -245,6 +245,7 @@ pub fn before_device_creation() {
             log("rt: skipping Vulkan hooks, no d3d11.dll wrapper detected");
         }
     });
+    vulkan::DeviceCreation::begin(ENABLED.load(Relaxed) && INTEROP.get().is_none())
 }
 
 /// Called by the device-creation hook with the new D3D11 device: when DXVK's
@@ -252,17 +253,18 @@ pub fn before_device_creation() {
 /// With ray tracing enabled and no such device (the system's d3d11.dll,
 /// another wrapper, or a GPU without the extensions), logs once that the
 /// game's own effects stay.
-pub fn after_device_creation(device: *mut c_void) {
+pub fn after_device_creation(attempt: vulkan::DeviceCreation, device: *mut c_void) {
+    let candidate = attempt.finish();
     if device.is_null() || INTEROP.get().is_some() {
         return;
     }
-    if !vulkan::ray_tracing_enabled() {
+    let Some(candidate) = candidate else {
         static WARNED: AtomicBool = AtomicBool::new(false);
         if ENABLED.load(Relaxed) && !WARNED.swap(true, Relaxed) {
             log_warn("rt: the D3D11 device is not DXVK's with ray tracing, so the game draws its own shadows and water");
         }
         return;
-    }
+    };
     let Some(this) = unsafe { IUnknown::from_raw_borrowed(&device) }.and_then(|device| device.cast::<IDXGIVkInteropDevice>().ok()) else {
         log_error("rt: the D3D11 device has no DXVK interop interface, ray tracing off");
         return;
@@ -279,12 +281,15 @@ pub fn after_device_creation(device: *mut c_void) {
         interop.this.get_vulkan_handles(&mut interop.instance, &mut interop.physical_device, &mut interop.device);
         interop.this.get_submission_queue(&mut interop.queue, &mut interop.queue_family);
     }
-    if interop.device.as_raw() != vulkan::ray_tracing_device() {
-        log_error("rt: DXVK's device is not the one created with ray tracing, ray tracing off");
+    if interop.device.as_raw() != candidate {
+        log_error(&format!("rt: DXVK device {:#x} differs from RT device {candidate:#x}, ray tracing off", interop.device.as_raw()));
         return;
     }
     log(&format!("rt: DXVK device {:#x}, queue family {}", interop.device.as_raw(), interop.queue_family));
-    let interop = INTEROP.get_or_init(|| interop);
+    if INTEROP.set(interop).is_err() {
+        return;
+    }
+    let interop = INTEROP.get().unwrap();
     const AMD: u32 = 0x1002;
     let vendor = unsafe { interop.load_instance().get_physical_device_properties(interop.physical_device) }.vendor_id;
     gpu::CORNERS_AT_CANDIDATE.store(vendor == AMD, Relaxed);

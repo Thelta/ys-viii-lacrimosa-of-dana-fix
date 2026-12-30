@@ -63,14 +63,10 @@ unsafe extern "system" fn create_device(
     level: *mut c_void,
     context: *mut c_void,
 ) -> HRESULT {
-    super::rt::before_device_creation();
     let hr = unsafe {
         create_device_on_preferred(adapter, driver_type, software, flags, levels, num_levels, sdk, device, level, context)
     };
     super::diagnostics::log_graphics_modules("after D3D11CreateDevice");
-    if hr.is_ok() && !device.is_null() {
-        super::rt::after_device_creation(unsafe { read::<*mut c_void>(device as usize) });
-    }
     hr
 }
 
@@ -91,12 +87,22 @@ unsafe fn create_device_on_preferred(
     context: *mut c_void,
 ) -> HRESULT {
     let original = CREATE_DEVICE.get().unwrap();
+    // Adapter enumeration and failed attempts must not supply a Vulkan
+    // device to the next call. A null output only probes feature support.
+    let create = |adapter, driver_type, software| {
+        let attempt = (!device.is_null()).then(super::rt::before_device_creation);
+        let hr = unsafe { original(adapter, driver_type, software, flags, levels, num_levels, sdk, device, level, context) };
+        if let Some(attempt) = attempt {
+            if hr.is_ok() {
+                super::rt::after_device_creation(attempt, unsafe { read::<*mut c_void>(device as usize) });
+            }
+        }
+        hr
+    };
     if adapter.is_null() {
         match high_performance_adapter() {
             Ok((gpu, name)) => {
-                let hr = unsafe {
-                    original(gpu.as_raw(), DRIVER_TYPE_UNKNOWN, software, flags, levels, num_levels, sdk, device, level, context)
-                };
+                let hr = create(gpu.as_raw(), DRIVER_TYPE_UNKNOWN, software);
                 if hr.is_ok() {
                     log(&format!("display (GPU): created the device on {name}"));
                     return hr;
@@ -106,11 +112,11 @@ unsafe fn create_device_on_preferred(
             Err(why) => log_warn(&format!("display (GPU): {why}, using the default adapter")),
         }
     }
-    let hr = unsafe { original(adapter, driver_type, software, flags, levels, num_levels, sdk, device, level, context) };
+    let hr = create(adapter, driver_type, software);
     if hr.is_err() {
         log_error(&format!(
-            "display (GPU): no D3D11 device ({:#010x}). DXVK needs a GPU and driver with Vulkan 1.4: \
-             delete d3d11.dll and dxgi.dll beside ys8.exe to run the game without it and without ray tracing",
+            "display (GPU): no D3D11 device ({:#010x}). Check the selected adapter, graphics driver, \
+             and loaded graphics module paths in this log",
             hr.0 as u32
         ));
     }
@@ -160,12 +166,10 @@ unsafe fn create_device_on_preferred(
 /// call unchanged. The log names the adapter it used, and says so if no
 /// adapter gives a device, as with DXVK on a GPU without Vulkan 1.4.
 ///
-/// The same import hook is ray tracing's hook on device creation: before the
-/// call it runs `rt::before_device_creation`, which installs the Vulkan hooks
-/// that add ray tracing to the device DXVK is about to create, and after a
-/// successful call it hands the new device to `rt::after_device_creation`,
-/// which takes its Vulkan handles. Ray tracing therefore needs this install
-/// to succeed.
+/// Each adapter attempt with a device output opens its own Vulkan capture
+/// scope in `rt::before_device_creation`. On success `rt::after_device_creation`
+/// checks the DXVK device against that attempt's captured Vulkan handle.
+/// Failed attempts discard the handle before trying another adapter.
 pub fn prefer_high_performance_gpu(module: &ModuleInfo) -> bool {
     let hook = create_device as CreateDeviceFn;
     hook_import(module, "display (GPU)", "d3d11.dll", "D3D11CreateDevice", hook, &CREATE_DEVICE)
