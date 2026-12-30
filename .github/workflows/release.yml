@@ -50,7 +50,10 @@ jobs:
           python scripts/loader.py package --license
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-          # Download and checksum-verify DXVK, which the ray tracing runs on, and add its licenses
+          # Proton supplies DXVK, so archive the shared files before adding DXVK and its licenses.
+          Compress-Archive -Path package/* -DestinationPath "${{ github.event.repository.name }}_${{ github.ref_name }}_proton.zip"
+
+          # Download and checksum-verify DXVK for Windows and add its licenses
           python scripts/dxvk.py package --license
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
@@ -62,6 +65,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.event.repository.name }} ${{ github.ref_name }}
-          files: ${{ github.event.repository.name }}_${{ github.ref_name }}.zip
+          files: |
+            ${{ github.event.repository.name }}_${{ github.ref_name }}.zip
+            ${{ github.event.repository.name }}_${{ github.ref_name }}_proton.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
