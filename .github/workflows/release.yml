@@ -15,13 +15,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
@@ -35,7 +35,12 @@ jobs:
 
       - name: Package release files
         shell: pwsh
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
+          $safeRef = $env:GITHUB_REF_NAME -replace '[^A-Za-z0-9._-]', '-'
+          $archive = "${env:REPO_NAME}_$safeRef"
+          "ARCHIVE_NAME=$archive" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Force -Path package/scripts | Out-Null
 
           # Copy over files from the build and the repo
@@ -51,22 +56,32 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
           # Proton supplies DXVK, so archive the shared files before adding DXVK and its licenses.
-          Compress-Archive -Path package/* -DestinationPath "${{ github.event.repository.name }}_${{ github.ref_name }}_proton.zip"
+          Compress-Archive -Path package/* -DestinationPath "${archive}_proton.zip"
 
           # Download and checksum-verify DXVK for Windows and add its licenses
           python scripts/dxvk.py package --license
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-          Compress-Archive -Path package/* -DestinationPath "${{ github.event.repository.name }}_${{ github.ref_name }}.zip"
+          Compress-Archive -Path package/* -DestinationPath "$archive.zip"
+
+      - name: Upload branch packages
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            ${{ env.ARCHIVE_NAME }}.zip
+            ${{ env.ARCHIVE_NAME }}_proton.zip
+          if-no-files-found: error
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.event.repository.name }} ${{ github.ref_name }}
           files: |
-            ${{ github.event.repository.name }}_${{ github.ref_name }}.zip
-            ${{ github.event.repository.name }}_${{ github.ref_name }}_proton.zip
+            ${{ env.ARCHIVE_NAME }}.zip
+            ${{ env.ARCHIVE_NAME }}_proton.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
