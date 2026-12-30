@@ -1,7 +1,7 @@
 # Ys VIII: Lacrimosa of DANA Fix
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/PolarWizard/ys-viii-lacrimosa-of-dana-fix/total)
 
-***This project is designed exclusively for Windows due to its reliance on Windows-specific APIs.***
+This fix targets the Windows game. Running it on Linux through Steam Proton is experimental.
 
 ## Fixes
 ### Ultrawide
@@ -31,7 +31,7 @@ What it needs:
 - The game's Shadow Casters option turned on, for the sun shadows and for fire and lamp shadows on characters
 - Up to about 0.7 GB more video memory at 3840x2160, or 1.1 GB at 7680x2160
 
-If the game does not start, or runs slowly on a Radeon RX 5000 or 6000 card, delete `d3d11.dll` and `dxgi.dll` from the game folder. This removes only the ray tracing.
+On Windows, if the game fails to start or runs slowly (especially on Radeon RX 5000 or 6000 cards), move the fix’s `d3d11.dll` and `dxgi.dll` out of the game folder. Only ray tracing needs them.
 
 ### Frame rate
 - Decouples the game logic from rendering for a truly uncapped frame rate: the logic always runs at 60 updates a second, while your PC draws as many frames as it can
@@ -68,9 +68,23 @@ If the game does not start, or runs slowly on a Radeon RX 5000 or 6000 card, del
 - Uses the faster graphics card on laptops that have two
 
 ## Download
-- Get the zip from [Releases](https://github.com/PolarWizard/ys-viii-lacrimosa-of-dana-fix/releases/latest) and follow its `README.txt`
+Choose one zip from [Releases](https://github.com/PolarWizard/ys-viii-lacrimosa-of-dana-fix/releases/latest). Both contain the same ASI build, loader and default config.
 
-## Build and Install
+- **Windows** — Download the zip ending in `_<version>.zip`. It includes DXVK. Follow `README.txt` inside.
+- **Linux with Steam Proton (experimental)** — Download the zip ending in `_<version>_proton.zip`. It uses Proton’s DXVK. The config comment about bundled DXVK DLLs applies only to Windows.
+
+### Install on Steam Proton
+1. If switching from the Windows zip, move only the fix’s `d3d11.dll` and `dxgi.dll` out of the game folder. Leave Proton’s files and other mods’ DLLs alone.
+2. Extract the Proton zip into the game folder, with `dinput8.dll` beside the game executable and the ASI in `scripts`. Keep your existing config when updating.
+3. In Steam, open the game’s **Properties → General → Launch Options** and enter:
+   ```text
+   WINEDLLOVERRIDES="dinput8=n,b" %command%
+   ```
+4. Start the game through Steam. If the fix seems inactive, check whether `scripts/ys_viii_lacrimosa_of_dana_fix.log` updated. If it didn’t, recheck the launch option and file locations.
+
+If ray tracing is unavailable, check the log’s `rt:` lines. Without compatible DXVK support and Vulkan ray queries, the game uses its own shadows and reflections. Other fixes can still work. To troubleshoot graphics problems, set `sun_shadows`, `water_reflections` and `point_light_shadows` under `[ray_tracing]` to `false` in the config and restart.
+
+## Build and Install on Windows
 Requires:
 - [Git](https://git-scm.com/downloads/win)
 - [Rust](https://www.rust-lang.org/tools/install) (cargo), with the Visual Studio C++ build tools its installer offers
@@ -127,7 +141,7 @@ If you're using VS Code, the same steps are wired up as tasks in `.vscode/tasks.
 | Off (left) and on (right): an attack bends the plants around it, then they rise again |
 
 ## License
-Distributed under the MIT License. See [LICENSE](LICENSE) for more information. Third-party license text for every dependency can be generated with `python scripts/licenses.py`, which writes it out to `LICENSES`. The release's `LICENSES` also holds the licenses of DXVK (zlib), the libraries built into DXVK's DLLs (MIT, with a BSD-3-Clause part in winpthreads) and Ultimate ASI Loader (MIT, with MinHook under BSD-2-Clause and miniz under MIT built in), which ship in its zip.
+Distributed under the MIT License. See [LICENSE](LICENSE) for more information. Third-party license text for every dependency can be generated with `python scripts/licenses.py`, which writes it out to `LICENSES`. Both zips include the license for Ultimate ASI Loader (MIT, with MinHook under BSD-2-Clause and miniz under MIT built in). The Windows zip also includes the licenses for DXVK (zlib) and the libraries built into its DLLs (MIT, with a BSD-3-Clause part in winpthreads).
 
 ## Special Thanks
-- Thank you [DXVK](https://github.com/doitsujin/dxvk), included in the release, for the Vulkan device the ray tracing runs on!
+- Thank you [DXVK](https://github.com/doitsujin/dxvk) for the Vulkan device the ray tracing runs on!
