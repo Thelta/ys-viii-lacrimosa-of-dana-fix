@@ -231,7 +231,12 @@ pub fn enable(shadows: bool, reflections: bool, points: bool) {
 pub fn before_device_creation() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        if ENABLED.load(Relaxed) && d3d11_is_wrapped() {
+        if !ENABLED.load(Relaxed) {
+            log("rt: skipping Vulkan hooks, all ray tracing effects are off");
+        } else if !d3d11_is_wrapped() {
+            log("rt: skipping Vulkan hooks, no d3d11.dll wrapper detected");
+        } else {
+            log("rt: detected a d3d11.dll wrapper, installing Vulkan hooks");
             vulkan::install();
         }
     });

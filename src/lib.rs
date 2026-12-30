@@ -33,6 +33,8 @@ fn log_open(this_module: HMODULE, module: &ModuleInfo) {
     log("-------------------------------------");
     log(&format!("Version: {}-{} ({})", env!("CARGO_PKG_VERSION"), env!("GIT_HASH"), build.join(", ")));
     log(&format!("Rustc: {}", env!("RUSTC_VERSION")));
+    fixes::diagnostics::log_runtime();
+    fixes::diagnostics::log_graphics_modules("startup");
     log(&format!("Module Name: {}", module.name));
     log(&format!("Module Path: {}", module.path));
     log(&format!("Module Addr: {:#x}", module.address.0 as usize));

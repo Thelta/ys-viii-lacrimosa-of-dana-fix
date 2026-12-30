@@ -67,6 +67,7 @@ unsafe extern "system" fn create_device(
     let hr = unsafe {
         create_device_on_preferred(adapter, driver_type, software, flags, levels, num_levels, sdk, device, level, context)
     };
+    super::diagnostics::log_graphics_modules("after D3D11CreateDevice");
     if hr.is_ok() && !device.is_null() {
         super::rt::after_device_creation(unsafe { read::<*mut c_void>(device as usize) });
     }

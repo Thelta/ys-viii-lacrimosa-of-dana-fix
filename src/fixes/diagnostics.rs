@@ -3,19 +3,55 @@
 //! this fix's hooks.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
+use std::ffi::{CStr, c_char, c_void};
 use std::fs::File;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
 use windows::core::{s, w};
 
-use crate::utils::{ModuleInfo, SUMMARY_PERIOD, SignatureHook, find, hook_at, lock, log, log_error, read, readable, write_code};
+use crate::utils::{ModuleInfo, SUMMARY_PERIOD, SignatureHook, find, hook_at, lock, log, log_error, module_path, read, readable, write_code};
+
+/// Wine exports a C function returning a static version string from ntdll.
+/// Only inspect modules already mapped in the process, including in DllMain.
+pub fn log_runtime() {
+    static WINE_VERSION: OnceLock<Option<String>> = OnceLock::new();
+    let version = WINE_VERSION.get_or_init(|| {
+        let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
+        let export = unsafe { GetProcAddress(ntdll, s!("wine_get_version")) }?;
+        let get_version: unsafe extern "C" fn() -> *const c_char = unsafe { std::mem::transmute(export) };
+        let ptr = unsafe { get_version() };
+        Some(if ptr.is_null() {
+            "unknown".to_owned()
+        } else {
+            unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+        })
+    });
+    match version {
+        Some(version) => log(&format!("Runtime: Wine {version}")),
+        None => log("Runtime: Windows (wine_get_version unavailable)"),
+    }
+}
+
+/// Vulkan may first be loaded during device creation, even with RT off.
+pub fn log_graphics_modules(stage: &str) {
+    for (name, dll) in [
+        ("d3d11.dll", w!("d3d11.dll")),
+        ("dxgi.dll", w!("dxgi.dll")),
+        ("vulkan-1.dll", w!("vulkan-1.dll")),
+    ] {
+        let path = match unsafe { GetModuleHandleW(dll) } {
+            Ok(module) => module_path(module).unwrap_or_else(|| "path unavailable".into()),
+            Err(_) => "not loaded".into(),
+        };
+        log(&format!("display ({stage}): {name}: {path}"));
+    }
+}
 
 /// The longest message written, in bytes, and the longest string read for it.
 const MAX_LINE: usize = 512;
